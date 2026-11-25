@@ -124,6 +124,52 @@ Akzeptanzkriterien (alle erfüllt):
 - Neue Unit- und Integrationstests für Budget, Vorab-Check und
   Druckbehandlung; keine neuen Endpunkte ohne Authentifizierung.
 
+## 0.3.9 – Sicherheitshärtung (in Entwicklung)
+
+Hintergrund: Ein lokales Sicherheitsaudit der Version 0.3.8 bestätigte die
+Grundarchitektur (HTTPS-only ohne Klartext-Endpunkte, CSP ohne XSS-Fläche,
+keine Shell-Einschleusung, PAM-Authentifizierung über stdin ohne
+Kommandozeilen-Leak, MCP auf sieben schlanke Container-Werkzeuge und ein
+≥ 32 Zeichen langes Token begrenzt, TLS-Schlüssel mit 0600). Gefunden
+wurden vier mittlere (M1–M4) und mehrere niedrige Fundpunkte ohne
+ausnutzbare Hochrisiko-Kette; alle werden in dieser Version behoben.
+
+- M1: Unauthentifizierte Leseabfragen spawnnen unbegrenzt
+  `container`-/`launchctl`-Subprozesse. Neu: Rate-Limit von 30 Anfragen pro
+  Minute und Adresse auf die vier Gast-Endpunkte mit Antwort 429, kurzer
+  gemeinsamer Cache (Container 5 s, LaunchD 15 s) mit In-Flight-Bündelung
+  und Invalidierung nach jeder Änderung; Admin-Lesen bleiben ungecacht.
+- M2: Der Bearbeiten-Dialog übergibt Umgebungsvariablen im Klartext ans
+  Browser-DOM. Secret-artige Namen werden serverseitig maskiert
+  (`secret`/`hasValue`) und im Dialog als Passwortfeld dargestellt; ein leer
+  gelassenes Feld rekonstruiert den gespeicherten Wert aus der Sicherung.
+- M3: Ad-hoc-Signierung war stiller Standard. Build-Skripte weisen sie
+  jetzt sichtbar als Warnung aus; `APFEL_HAFEN_SIGNING_IDENTITY` signiert
+  Releases inklusive `pam-auth` mit Developer-ID und Hardened-Runtime.
+- M4: `Start-Apfel-Hafen.command` fiel auf `command -v node` zurück
+  (PATH-Hijack auf den Admin-Server). Nur die gebündelte Laufzeit bzw. ein
+  explizit gesetztes `APFEL_HAFEN_NODE` wird akzeptiert; die
+  Node.js-SHASUMS256-Liste wird pro Build frisch geladen; die
+  LaunchAgent-Installation verweigert gruppen- oder welt-schreibbare
+  Installationsordner.
+- Niedrige Fundpunkte (L-Serie): Body-Limit zählt Bytes und dekodiert UTF-8
+  erst nach dem Aneinanderfügen; statische Auslieferung nur exakt
+  innerhalb `dist/`; unauthentifizierte 500-Antworten nennen keine internen
+  Details mehr (Login-Rückmeldung bleibt erhalten); `pam-auth` liest die
+  stdin vollständig (`getdelim`, keine 1024-Byte-Abschneidegrenze);
+  Registry-`next`-Links werden auf den erwarteten Host fixiert.
+
+Akzeptanzkriterien:
+
+- Jeder Gast-Lesepfad antwortet nach 30 Anfragen innerhalb einer Minute mit
+  429 und erholt sich nach dem Fenster automatisch.
+- Secret-Werte erscheinen nirgends mehr im Dialog-Payload; Speichern ohne
+  Eingabe verändert kein bestehendes Secret.
+- Kein Start- oder Buildpfad nutzt Programme über den PATH, wenn ein
+  gebündeltes Artefakt vorgesehen ist.
+- Alle bestehenden Tests bleiben grün; neue Unit- und Meta-Tests decken
+  Rate-Limit, Cache, Maskierung, Merge, Build- und Startkette ab.
+
 Die Entwicklungszweige werden nacheinander vom jeweils abgeschlossenen Stand
 erstellt. Dadurch basiert jede Unterversion auf allen Korrekturen ihrer
 Vorgängerversionen.
