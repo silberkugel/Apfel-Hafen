@@ -30,7 +30,7 @@ function stubGuestServer({ loginResponse } = {}) {
       return Promise.resolve(jsonResponse({ services: [{ id: "de.apfel.gast-dienst", label: "de.apfel.gast-dienst", kind: "LaunchAgent", scope: "user", loaded: true, state: "loaded", running: true }], refreshedAt: new Date().toISOString() }));
     }
     if (path.startsWith("/api/status")) {
-      return Promise.resolve(jsonResponse({ version: "0.3.8", build: "test", protocol: "HTTPS", certificateSource: "fallback" }));
+      return Promise.resolve(jsonResponse({ version: "0.3.9", build: "test", protocol: "HTTPS", certificateSource: "fallback" }));
     }
     if (path.startsWith("/api/auth/session")) {
       return Promise.resolve(jsonResponse({ authenticated: false }));
