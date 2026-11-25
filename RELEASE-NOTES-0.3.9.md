@@ -1,8 +1,6 @@
-# Apfel-Hafen 0.3.9 (in Entwicklung)
+# Apfel-Hafen 0.3.9
 
-Version 0.3.9 baut auf der veröffentlichten Version 0.3.8 auf.
-Dieses Dokument wird während der Entwicklung mit den freigaberelevanten
-Änderungen ergänzt.
+Veröffentlicht am 25. November 2026.
 
 ## Sicherheitshärtung (Audit November 2026)
 
@@ -32,4 +30,12 @@ Fundpunkte, die in dieser Version gehärtet werden:
   `pam-auth` (keine 1024-Byte-Grenze), Registry-Weiterblätterung fest auf
   den erwarteten Host gebunden.
 
-## Änderungen
+## Verhalten und Betrieb
+
+- Für angemeldete Administratoren ändert sich im Alltag nichts: alle Lese-
+  und Schreibzugriffe bleiben ungecacht und vollständig.
+- Gäste sehen weiterhin nur die redigierte Übersicht – jetzt zusätzlich
+  begrenzt und aus einem kurzen Cache, damit wiederholtes Pollen keine
+  Prozesslawine mehr auslöst.
+- Bestehende Konfiguration, Backups und Bereinigungsabläufe bleiben
+  unverändert. Alle bestehenden Tests bleiben grün.

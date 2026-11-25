@@ -124,7 +124,7 @@ Akzeptanzkriterien (alle erfüllt):
 - Neue Unit- und Integrationstests für Budget, Vorab-Check und
   Druckbehandlung; keine neuen Endpunkte ohne Authentifizierung.
 
-## 0.3.9 – Sicherheitshärtung (in Entwicklung)
+## 0.3.9 – Sicherheitshärtung (veröffentlicht)
 
 Hintergrund: Ein lokales Sicherheitsaudit der Version 0.3.8 bestätigte die
 Grundarchitektur (HTTPS-only ohne Klartext-Endpunkte, CSP ohne XSS-Fläche,
@@ -159,7 +159,7 @@ ausnutzbare Hochrisiko-Kette; alle werden in dieser Version behoben.
   stdin vollständig (`getdelim`, keine 1024-Byte-Abschneidegrenze);
   Registry-`next`-Links werden auf den erwarteten Host fixiert.
 
-Akzeptanzkriterien:
+Akzeptanzkriterien (alle erfüllt):
 
 - Jeder Gast-Lesepfad antwortet nach 30 Anfragen innerhalb einer Minute mit
   429 und erholt sich nach dem Fenster automatisch.
