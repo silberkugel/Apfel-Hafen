@@ -323,3 +323,10 @@ footer { max-width: 1360px; margin: 46px auto 0; padding: 24px clamp(22px, 5vw, 
   .refresh { width: 44px; padding: 0; }
   .summary strong { font-size: 26px; }
 }
+
+/* Apfel-Hafen self-update banner (0.3.10) */
+.app-update-banner { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; margin: 12px 0 0; border-color: rgba(56, 153, 255, 0.4); }
+.app-update-banner h2 { margin: 0 0 4px; font-size: 17px; }
+.app-update-banner p { margin: 0; opacity: 0.85; }
+.app-update-confirm { margin-top: 8px; font-weight: 600; }
+.app-update-banner .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
