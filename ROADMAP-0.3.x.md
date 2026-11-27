@@ -173,3 +173,47 @@ Akzeptanzkriterien (alle erfüllt):
 Die Entwicklungszweige werden nacheinander vom jeweils abgeschlossenen Stand
 erstellt. Dadurch basiert jede Unterversion auf allen Korrekturen ihrer
 Vorgängerversionen.
+
+## 0.3.10 – Update-Erlebnis (in Entwicklung)
+
+Hintergrund: Container-Aktualisierungen sind ausgereift (Prüfung,
+Ersetzen, automatische Wiederherstellung), und die native App
+erkennt einen veralteten gebündelten Hintergrunddienst
+(`serviceUpdateRequired`). Der Aktualisierungsweg von Apfel-Hafen selbst
+ist aber noch Handarbeit: Neue Versionen müssen manuell heruntergeladen,
+geprüft und installiert werden.
+
+- Der Server prüft über die GitHub-Releases von Apfel-Hafen die aktuell
+  freigegebene Version (nur für angemeldete Administratoren, adress-
+  begrenzt wie die Gast-Endpunkte, Host auf `api.github.com` festgelegt).
+- Header und Technik-Zentrale zeigen eine ruhende, deutliche Meldung,
+  wenn eine neue Version freigegeben ist, mit Versionsstand und
+  Hinweis auf die Release-Notes.
+- Ein-Klick-Aktualisierung des gebündelten Hintergrunddienstes nach
+  ausdrücklicher Bestätigung: das Release-Zip und die SHA256-Beigabe
+  werden über HTTPS geladen, die Prüfsumme wird vor der Verwendung
+  verifiziert, die aktuelle Installation gesichert, der LaunchAgent
+  sauber gestoppt, das Bündel ausgetauscht und neu gestartet.
+- Schlägt der Neustart fehl, wird automatisch die gesicherte Fassung
+  zurückgesetzt; jeder Schritt erscheint mit ISO-Zeitstempel, PID und
+  Start-ID im Dienstprotokoll.
+- Die native App übernimmt Prüfung und Anzeige; die DMG-Aktualisierung
+  der App bleibt ein geführter Einzelschritt mit Download-Link, weil
+  macOS die Selbstaktualisierung signierter Apps nicht zulässt.
+- Alle Meldungen deutsch zuerst; englische Texte parallel in
+  `src/i18n.js` und `lib/server-i18n.mjs`.
+
+Akzeptanzkriterien:
+
+- Der Update-Pfad lädt ausschließlich von `github.com` /
+  `objects.githubusercontent.com` über HTTPS und verwirft jede Datei,
+  deren SHA256 nicht zur Release-Beigabe passt.
+- Kein neuer Endpunkt ohne Authentifizierung; der Prüf-Endpunkt erbt
+  das Adress-Rate-Limit der gehärteten Lesezugriffe (0.3.9).
+- Ein fehlgeschlagener Austausch stellt die vorherige Version
+  automatisch wieder her und meldet die Sicherung mit Pfad.
+- Innerhalb von 4173/4174 gilt unverändert: Einzel-Instanz und
+  RAM-Budget bleiben bestehen; kein Pfad über `PATH` (M4).
+- Alle bestehenden Tests bleiben grün; neue Unit- und Meta-Tests
+  decken Versionsprüfung, Host-Fixierung, Prüfsummen-Verifikation,
+  Austausch und Rollback ab.
