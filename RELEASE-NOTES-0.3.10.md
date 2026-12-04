@@ -1,4 +1,6 @@
-# Apfel-Hafen 0.3.10 (in Entwicklung)
+# Apfel-Hafen 0.3.10
+
+Veröffentlicht am 4. Dezember 2026.
 
 ## Update-Erlebnis
 
@@ -34,5 +36,3 @@
 - Ersetzen und Einstellungsänderung laufen für denselben Container nur
   einmal gleichzeitig; ein Löschvorgang wird während eines solchen Laufs
   mit einer klaren Meldung abgelehnt.
-
-(Dieser Entwurf wird mit dem Release finalisiert.)

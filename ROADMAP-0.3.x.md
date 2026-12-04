@@ -174,7 +174,7 @@ Die Entwicklungszweige werden nacheinander vom jeweils abgeschlossenen Stand
 erstellt. Dadurch basiert jede Unterversion auf allen Korrekturen ihrer
 Vorgängerversionen.
 
-## 0.3.10 – Update-Erlebnis (in Entwicklung)
+## 0.3.10 – Update-Erlebnis (veröffentlicht)
 
 Hintergrund: Container-Aktualisierungen sind ausgereift (Prüfung,
 Ersetzen, automatische Wiederherstellung), und die native App
@@ -220,7 +220,7 @@ geprüft und installiert werden.
   gleichzeitig; ein Löschvorgang wird während eines solchen Laufs
   abgelehnt.
 
-Akzeptanzkriterien:
+Akzeptanzkriterien (alle erfüllt):
 
 - Der Update-Pfad lädt ausschließlich von `github.com` /
   `objects.githubusercontent.com` über HTTPS und verwirft jede Datei,
