@@ -117,6 +117,9 @@ test("the server gates container, stack, and builder starts against the budget",
   assert.match(server, /restart"\) \{\s*await assertMemoryBudgetForStart\(containerMemoryBytes\(selected\), \[selected\.name\]\);/);
   assert.match(server, /if \(action === "start"\) \{\s*const \{ containers \} = await currentState\(\);[\s\S]*?assertMemoryBudgetForStart\(toStart\.reduce/);
   assert.match(server, /assertMemoryBudgetForStart\(manifest\.services\.reduce/);
+  assert.match(server, /if \(draft\.start\) await assertMemoryBudgetForStart\(draft\.memoryMb \* 1024 \*\* 2\);/);
+  assert.match(server, /async function replaceContainerLocked[\s\S]*?if \(wasRunning\) await assertMemoryBudgetForStart\(containerMemoryBytes\(selected\), \[selected\.name\]\);\s*const backupPath/);
+  assert.match(server, /async function updateContainerSettingsLocked[\s\S]*?if \(wasRunning\) await assertMemoryBudgetForStart\(settings\.memoryMb \* 1024 \*\* 2, \[selected\.name\]\);/);
   assert.match(server, /if \(action === "start"\) await assertMemoryBudgetForStart\(Number\(body\.memoryMb\) \* 1024 \*\* 2\);/);
   assert.match(server, /memoryBudgetMb: 0 \}/);
   assert.match(server, /Ungültiges Arbeitsspeicher-Budget\./);
