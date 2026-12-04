@@ -4,7 +4,6 @@ import {
   compareVersions,
   findNewerVersion,
   isVersionTag,
-  latestVersionTag,
   parseImageReference,
   parseVersionTag,
   withTag,
@@ -105,11 +104,18 @@ test("keeps the v-prefix style of the current tag", () => {
   const tags = ["0.13.3", "v0.13.3", "0.13.2", "v0.13.2"];
   assert.equal(findNewerVersion("v0.13.2", tags), "v0.13.3");
   assert.equal(findNewerVersion("0.13.2", tags), "0.13.3");
-  assert.equal(latestVersionTag(["0.13.3", "v0.13.3"]), "v0.13.3");
 });
 
-test("picks the plain tag when several variants share the newest version", () => {
-  assert.equal(latestVersionTag(["v0.13.3-cuda", "v0.13.3", "v0.13.3-slim", "main"]), "v0.13.3");
-  assert.equal(latestVersionTag(["v0.13.3-cuda", "v0.13.2"]), "v0.13.3-cuda");
-  assert.equal(latestVersionTag(["main", "latest"]), null);
+test("never jumps across major versions", () => {
+  assert.equal(findNewerVersion("16", ["16", "16.4", "17", "17.2", "18", "18.1-alpine"]), null);
+  assert.equal(findNewerVersion("20", ["20", "20.18.0", "22", "24", "25-alpine"]), null);
+  assert.equal(findNewerVersion("v1.9.4", ["v1.9.4", "v1.10.0", "v2.0.0"]), "v1.10.0");
+  assert.equal(findNewerVersion("2024.10.1", ["2024.10.1", "2024.12.0", "2025.1.0", "20250101"]), "2024.12.0");
+});
+
+test("keeps the precision of floating version tags", () => {
+  const tags = ["1.27", "1.27.3", "1.28", "1.28.0", "1.29.1", "2.0", "mainline"];
+  assert.equal(findNewerVersion("1.27", tags), "1.28");
+  assert.equal(findNewerVersion("1.27.3", tags), "1.29.1");
+  assert.equal(findNewerVersion("16", ["16", "16.4"]), null);
 });
