@@ -240,7 +240,7 @@ test("login keeps two throttle gates and guest reads keep rate limit plus cache 
   // usernames cannot spawn pam-auth subprocesses without bound.
   assert.match(server, /if \(!loginAttemptAllowed\(rateKey\) \|\| !loginAddressAllowed\(address\)\)/);
   assert.match(server, /recordLoginAttempt\(address\);/);
-  assert.match(server, /url === "\/api\/auth\/login" \? 16_384/);
+  assert.match(server, /url === "\/api\/auth\/login"\s*\?\s*16_384/);
   // Guest reads: 429 with Retry-After, and mutations invalidate the guest cache.
   assert.match(server, /429, \{ error: "Zu viele Anfragen\. Bitte kurz warten\." \}, \{ "Retry-After": "60" \}/);
   assert.match(server, /function invalidateTechnologySnapshot\(\)[\s\S]*?guestContainersCache\.invalidate\("containers"\);/);

@@ -1430,16 +1430,26 @@ function applySecurityHeaders(res) {
 }
 
 async function readBody(req) {
-  let raw = "";
-  // Logins only ever carry small credentials; keep the unauthenticated body
-  // budget tiny so pre-auth floods cannot pin megabytes in parsed JSON.
+  // Byte-genaue Obergrenze: Content-Length ist nur ein Hinweis, ohne ihn greift 1 MB.
+  // Anmeldungen tragen winzige Zugangsdaten und erhalten das kleinste Budget vor dem Parsen.
   const url = String(req.url || "");
-  const limit = url.startsWith("/api/compose/analyze") ? 2_200_000 : url === "/api/auth/login" ? 16_384 : 524_288;
+  const limit = url.startsWith("/api/compose/analyze")
+    ? 2_200_000
+    : url === "/api/auth/login"
+      ? 16_384
+      : Number(req.headers["content-length"] || 0) > 0
+        ? Math.max(Number(req.headers["content-length"]), 65_536)
+        : 1_048_576;
+  const chunks = [];
+  let received = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > limit) throw new Error("Anfrage ist zu groß.");
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    received += bytes.length;
+    if (received > limit) throw new Error("Anfrage ist zu groß.");
+    chunks.push(bytes);
   }
-  return JSON.parse(raw || "{}");
+  // Join bytes before decoding: per-chunk toString could tear multi-byte UTF-8 characters apart.
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 }
 
 // Unauthenticated callers may see a redacted overview (names + status) but never
@@ -1557,7 +1567,9 @@ async function handleApi(req, res, pathname) {
         administrator = await authenticateAdministrator(username, password);
       } catch (error) {
         recordLoginFailure(rateKey);
-        throw error;
+        // Answer directly: the generic API catch hides error details from
+        // unauthenticated callers, but the login feedback must stay visible.
+        return json(res, 401, { error: error.message });
       }
       clearLoginFailures(rateKey);
       const token = randomBytes(32).toString("base64url");
@@ -1912,6 +1924,11 @@ async function handleApi(req, res, pathname) {
     const serviceHint = /connection|connect|not running|operation not permitted/i.test(error.message)
       ? " Prüfe mit „container system status“, ob der Apple-Containerdienst für diesen Benutzer läuft."
       : "";
+    // Raw error text can contain paths or CLI internals — it is for admins only.
+    if (!currentSession(req)) {
+      console.error(`[api] ${pathname}: ${error.message}`);
+      return json(res, 500, { error: "Interner Fehler. Bitte erneut versuchen oder im Protokoll nachsehen." });
+    }
     return json(res, 500, { error: `${error.message}${serviceHint}` });
   }
 }
@@ -1957,11 +1974,10 @@ function serveStatic(req, res, pathname) {
   let file = normalize(join(dist, relative));
   let stat;
   try { stat = statSync(file); } catch { stat = null; }
-  // Only stream regular files. A directory (e.g. "/assets/") would otherwise
-  // raise EISDIR on the read stream and, unhandled, crash the server.
-  // Separate-boundary prefix, so a sibling directory like "dist-secret" can
-  // never satisfy the check even if normalization ever lets a ".." through.
-  if (!file.startsWith(dist + sep) || !stat?.isFile()) file = join(dist, "index.html");
+  // Only stream regular files inside dist. The prefix check must include the
+  // separator — "/dist" alone would also match a sibling directory "/district" —
+  // and a directory (e.g. "/assets/") would otherwise raise EISDIR on the stream.
+  if ((file !== dist && !file.startsWith(dist + "/")) || !stat?.isFile()) file = join(dist, "index.html");
   const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
   res.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream" });
   const stream = createReadStream(file);
