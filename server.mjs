@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { chmod, cp, mkdtemp, mkdir, readFile, readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { extname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
+import { extname, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { arch, cpus, homedir, loadavg, release, totalmem, uptime } from "node:os";
 import { fileURLToPath } from "node:url";
 import { disabledFromLaunchctl, launchAgentPlist, programFromLaunchctl } from "./lib/autostart.mjs";
@@ -28,6 +28,7 @@ import { createComposePlan, preflightComposePlan } from "./lib/compose-plan.mjs"
 import { recoveryActions, restoreStopSource, safeStackSummary, stackManifest, stackRecovery, verifyStackManifest } from "./lib/stack-safety.mjs";
 import { acquireServiceLock, installServiceLogContext, releaseServiceLock, serviceRuntimePaths } from "./lib/service-runtime.mjs";
 import { createGuestReadCache, createGuestReadGuard, guestReadPaths, guestReadRateLimited } from "./lib/guest-read-guard.mjs";
+import { buildSwapScript, fetchLatestAppRelease, stageAppUpdate } from "./lib/app-update.mjs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const logContext = installServiceLogContext();
@@ -62,6 +63,10 @@ const technologySnapshotCache = { value: null, createdAt: 0, pending: null };
 const guestReadGuard = createGuestReadGuard({ windowMs: 60_000, maxRequests: 30 });
 const guestContainersCache = createGuestReadCache({ ttlMs: 5_000 });
 const guestLaunchdCache = createGuestReadCache({ ttlMs: 15_000 });
+// Self-update state: the release check is cached briefly and re-verified
+// immediately before any swap, mirroring the container replace flow.
+let appUpdateCheck = null;
+let appUpdateRunning = false;
 const sessionDurationMs = 30 * 60 * 1000;
 const mcpTokenPath = runtimePaths.mcpToken;
 const mcpToken = await (async () => {
@@ -1214,10 +1219,12 @@ async function checkUpdate(name) {
 }
 
 /**
- * Findet für gepinnte Versions-Tags (z. B. v0.13.2) oder Digest-Referenzen
- * eine neuere Veröffentlichung in der Registry. Liefert null, wenn die
- * Registry nicht unterstützt wird, nicht erreichbar ist oder keine
- * neuere Version existiert.
+ * Findet für gepinnte Versions-Tags (z. B. v0.13.2) eine neuere
+ * Veröffentlichung derselben Hauptversion in der Registry. Reine
+ * Digest-Referenzen verraten die laufende Version nicht und erhalten
+ * keinen Vorschlag; steht zusätzlich ein Tag dabei, zählt dieses.
+ * Liefert null, wenn die Registry nicht unterstützt wird, nicht
+ * erreichbar ist oder keine neuere Version existiert.
  */
 async function findVersionTagUpdate(image) {
   const parsed = parseImageReference(image);
@@ -1705,6 +1712,42 @@ async function handleApi(req, res, pathname) {
       const body = await readBody(req);
       if (typeof body.enabled !== "boolean") return json(res, 400, { error: "Ungültige Autostart-Einstellung." });
       return json(res, 200, await setAutostart(body.enabled));
+    }
+    if (pathname === "/api/app/update-check" && req.method === "GET") {
+      if (!currentSession(req)) return json(res, 401, { error: "Bitte als macOS-Administrator anmelden." });
+      if (appUpdateCheck && Date.now() - appUpdateCheck.checkedAt < 10 * 60 * 1000) return json(res, 200, appUpdateCheck);
+      try {
+        appUpdateCheck = { ...(await fetchLatestAppRelease({ currentVersion: appVersion })), checkedAt: Date.now(), error: null };
+      } catch (error) {
+        return json(res, 200, { currentVersion: appVersion, available: false, checkedAt: Date.now(), error: String(error?.message || error) });
+      }
+      return json(res, 200, appUpdateCheck);
+    }
+    if (pathname === "/api/app/update" && req.method === "POST") {
+      if (!currentSession(req)) return json(res, 401, { error: "Bitte als macOS-Administrator anmelden." });
+      if (!requireLocalOrigin(req)) return json(res, 403, { error: "Aktualisierungen sind nur von der lokalen Oberfläche erlaubt." });
+      const body = await readBody(req);
+      if (body.confirm !== true) return json(res, 400, { error: "Bitte die Aktualisierung ausdrücklich bestätigen." });
+      if (isDev) return json(res, 409, { error: "Der Entwicklungs-Server aktualisiert sich nicht selbst." });
+      if (managedByApp) return json(res, 409, { error: "Im App-Betrieb aktualisiert die native App den Dienst; bitte die Aktualisierung der App nutzen." });
+      if (!existsSync(launchAgentPath)) return json(res, 409, { error: "Das Ein-Klick-Update benötigt den installierten Hintergrunddienst." });
+      if (appUpdateRunning) return json(res, 409, { error: "Eine Aktualisierung läuft bereits." });
+      const check = await fetchLatestAppRelease({ currentVersion: appVersion });
+      if (!check.available) return json(res, 409, { error: "Für diese Version ist keine aktuelle Freigabe gefunden." });
+      appUpdateRunning = true;
+      try {
+        const { support } = serviceRuntimePaths();
+        const staged = await stageAppUpdate({ version: check.latest, downloadUrl: check.downloadUrl, checksumUrl: check.checksumUrl, supportDir: support, runProcess });
+        const swapScript = buildSwapScript({ pid: String(process.pid), label: serviceLabel, root, stagedBundle: staged.stagedBundle, backupRoot: join(dirname(root), `.apfel-hafen-backup-${appVersion}`), version: check.latest, port, supportDir: support });
+        const scriptPath = join(support, "app-update", `swap-${check.latest}.command`);
+        await writeFile(scriptPath, swapScript, { mode: 0o700 });
+        spawn("/bin/zsh", [scriptPath], { detached: true, stdio: "ignore" }).unref();
+        json(res, 202, { started: true, version: check.latest, message: `Apfel-Hafen ${check.latest} wird jetzt installiert; die Oberfläche verbindet sich automatisch neu.` });
+        setTimeout(() => process.exit(0), 1500);
+      } catch (error) {
+        appUpdateRunning = false;
+        throw error;
+      }
     }
     if (req.method === "GET" && pathname === "/api/images") {
       const session = currentSession(req);

@@ -130,6 +130,18 @@ test("native app refreshes an outdated bundled background service", async () => 
   assert.match(runScript, /BUILD-ID\.txt/);
 });
 
+test("native app checks for a new release and guides the manual DMG download", async () => {
+  const [store, view] = await Promise.all([
+    readFile(new URL("../MacApp/Sources/ApfelHafen/Stores/AppStore.swift", import.meta.url), "utf8"),
+    readFile(new URL("../MacApp/Sources/ApfelHafen/Views/ContentView.swift", import.meta.url), "utf8"),
+  ]);
+  assert.match(store, /api\.github\.com\/repos\/silberkugel\/Apfel-Hafen\/releases\/latest/);
+  assert.match(store, /appReleaseCheckedAt/);
+  assert.match(store, /openAppDownload/);
+  assert.match(view, /store\.appUpdateAvailable/);
+  assert.match(view, /Download öffnen/);
+});
+
 test("LaunchAgent creation exposes all four launchd start options", async () => {
   const client = await readFile(new URL("../src/LaunchdScheduleOptions.jsx", import.meta.url), "utf8");
 
@@ -151,22 +163,22 @@ test("existing user LaunchAgents can be edited through the protected API", async
   assert.match(client, /launchdDraftFromService/);
 });
 
-test("0.3.9 release metadata publishes the aligned downloads", async () => {
+test("0.3.10 release metadata publishes the aligned downloads", async () => {
   const [packageSource, readmeDe, readmeEn, publishedNotes, releaseNotes] = await Promise.all([
     readFile(new URL("../package.json", import.meta.url), "utf8"),
     readFile(new URL("../README-DE.md", import.meta.url), "utf8"),
     readFile(new URL("../README.md", import.meta.url), "utf8"),
-    readFile(new URL("../RELEASE-NOTES-0.3.8.md", import.meta.url), "utf8"),
     readFile(new URL("../RELEASE-NOTES-0.3.9.md", import.meta.url), "utf8"),
+    readFile(new URL("../RELEASE-NOTES-0.3.10.md", import.meta.url), "utf8"),
   ]);
 
-  assert.equal(JSON.parse(packageSource).version, "0.3.9");
-  assert.match(readmeDe, /Apfel-Hafen-0\.3\.9-macos-arm64\.zip/);
-  assert.match(readmeEn, /Apfel-Hafen-0\.3\.9-macos-arm64\.dmg/);
-  assert.match(publishedNotes, /^# Apfel-Hafen 0\.3\.8$/m);
-  assert.match(publishedNotes, /Veröffentlicht am 22\. November 2026\./);
-  assert.match(releaseNotes, /^# Apfel-Hafen 0\.3\.9$/m);
-  assert.match(releaseNotes, /Veröffentlicht am 25\. November 2026\./);
+  assert.equal(JSON.parse(packageSource).version, "0.3.10");
+  assert.match(readmeDe, /Apfel-Hafen-0\.3\.10-macos-arm64\.zip/);
+  assert.match(readmeEn, /Apfel-Hafen-0\.3\.10-macos-arm64\.dmg/);
+  assert.match(publishedNotes, /^# Apfel-Hafen 0\.3\.9$/m);
+  assert.match(publishedNotes, /Veröffentlicht am 25\. November 2026\./);
+  assert.match(releaseNotes, /^# Apfel-Hafen 0\.3\.10$/m);
+  assert.match(releaseNotes, /Veröffentlicht am 4\. Dezember 2026\./);
   assert.doesNotMatch(releaseNotes, /\(in Entwicklung\)/);
 });
 

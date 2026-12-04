@@ -27,6 +27,9 @@ struct ContentView: View {
       Text("Apfel-Hafen").font(.largeTitle.bold())
       Text("Einrichtung und Verwaltung des lokalen Hintergrunddienstes")
         .foregroundStyle(.secondary)
+      if !store.appVersion.isEmpty {
+        Text("Version \(store.appVersion)").font(.callout).foregroundStyle(.secondary)
+      }
     }
   }
 
@@ -55,6 +58,17 @@ struct ContentView: View {
   private var controlCard: some View {
     GroupBox("Hintergrunddienst") {
       VStack(alignment: .leading, spacing: 18) {
+        if store.appUpdateAvailable {
+          HStack {
+            Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+            Text("Neue Version verfügbar: \(store.appUpdateVersion)")
+            Spacer()
+            Button("Download öffnen") { store.openAppDownload() }
+              .buttonStyle(.borderedProminent)
+          }
+          .padding(10)
+          .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        }
         HStack {
           statusDot(store.serverReachable ? .green : .orange)
           VStack(alignment: .leading) {
