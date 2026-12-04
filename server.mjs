@@ -12,7 +12,8 @@ import { buildCreateArgs, editableContainerSettings, imageDigestFromInspect, mer
 import { buildNewContainerArgs, parseImageNames, validateContainerDraft, validateContainerSettings } from "./lib/container-create.mjs";
 import { dockerHubSearchInput, shouldPullImage, updateCheckResult } from "./lib/image-policy.mjs";
 import { imageProjectPath, imageVersion, latestStableTag, openCodeImageResult, openCodeSearchInput, parseComposeOpenCodeImages } from "./lib/opencode-source.mjs";
-import { findNewerVersion, isVersionTag, latestVersionTag, listRegistryTags, parseImageReference, registryManifestDigest, withTag } from "./lib/registry-tags.mjs";
+import { createRecreationLock, RECREATION_BUSY_MESSAGE } from "./lib/recreation-lock.mjs";
+import { findNewerVersion, isVersionTag, listRegistryTags, parseImageReference, registryManifestDigest, withTag } from "./lib/registry-tags.mjs";
 import { localListenHost, normalizeListenHost, requestMatchesOrigin } from "./lib/network-settings.mjs";
 import { installCustomCertificate, loadTlsCertificate, removeCustomCertificate } from "./lib/tls-certificates.mjs";
 import { prepareApplicationData } from "./lib/app-paths.mjs";
@@ -44,6 +45,7 @@ const containerCliCandidates = ["/usr/local/bin/container", "/opt/homebrew/bin/c
 const containerCli = containerCliCandidates.find((candidate) => existsSync(candidate)) || "/usr/local/bin/container";
 const pamHelper = join(root, "auth", "pam-auth");
 const checkedUpdates = new Map();
+const recreationLock = createRecreationLock();
 const memoryHighUsageStreaks = new Map();
 let builderMemoryCache = { bytes: 0, at: 0 };
 const imageSearchCache = new Map();
@@ -142,6 +144,7 @@ const englishMessages = new Map([
   ["Für diesen Container wurde kein neuer Image-Digest gefunden.", "No new image digest was found for this container."],
   ["Der Container hat sich seit der Update-Prüfung verändert. Bitte erneut prüfen.", "The container changed after the update check. Check again."],
   ["Container wurde mit dem neuen Image neu erstellt.", "The container was recreated with the new image."],
+  ["Für diesen Container läuft bereits eine Änderung. Bitte warten, bis sie abgeschlossen ist.", "A change is already running for this container. Wait until it has finished."],
   ["Container wurde neu gestartet.", "The container was restarted."],
   ["Die Konsole ist nur für laufende Container verfügbar.", "The console is only available for running containers."],
   ["Das Terminalfenster konnte nicht geöffnet werden.", "The Terminal window could not be opened."],
@@ -1135,6 +1138,7 @@ async function createContainer(input) {
   const occupiedPorts = containers.flatMap((container) => container.ports);
   const draft = validateContainerDraft(input, settings.volumeBasePath, occupiedPorts);
   if (records.some((item) => String(item.id || item.configuration?.id) === draft.name)) throw new Error("Ein Container mit diesem Namen ist bereits vorhanden.");
+  if (draft.start) await assertMemoryBudgetForStart(draft.memoryMb * 1024 ** 2);
   for (const volume of draft.volumes) await mkdir(volume.source, { recursive: true });
   await runContainer(buildNewContainerArgs(draft), 600_000);
   try {
@@ -1152,6 +1156,7 @@ async function deleteContainer(name, input) {
   const record = records.find((item) => String(item.id || item.configuration?.id) === name);
   if (!selected || !record) throw new Error("Container ist nicht mehr vorhanden.");
   if (input?.confirmation !== name) throw new Error("Der eingegebene Containername stimmt nicht überein.");
+  if (recreationLock.isBusy(name)) throw new Error(RECREATION_BUSY_MESSAGE);
 
   const settings = await readSettings();
   const removableSources = (record.configuration?.mounts || []).map((mount) => String(mount.source || "")).filter((source) => {
@@ -1225,10 +1230,10 @@ async function findVersionTagUpdate(image) {
   }
   if (!tags?.length) return null;
 
+  // Reine Digest-Referenzen verraten die laufende Version nicht; ein Vorschlag
+  // wäre geraten und könnte Hauptversionen überspringen. Nur das Tag zählt.
   let candidateTag = null;
-  if (parsed.digest) {
-    candidateTag = latestVersionTag(tags);
-  } else if (isVersionTag(parsed.tag)) {
+  if (isVersionTag(parsed.tag)) {
     candidateTag = findNewerVersion(parsed.tag, tags);
   }
   if (!candidateTag) return null;
@@ -1249,6 +1254,10 @@ async function saveBackup(name, record, update) {
 }
 
 async function replaceContainer(name) {
+  return recreationLock.run(name, () => replaceContainerLocked(name));
+}
+
+async function replaceContainerLocked(name) {
   const update = checkedUpdates.get(name);
   if (!update || Date.now() - update.checkedAt > 60 * 60 * 1000) throw new Error("Bitte das Update unmittelbar vor dem Ersetzen erneut prüfen.");
   if (!update.available) throw new Error("Für diesen Container wurde kein neuer Image-Digest gefunden.");
@@ -1260,6 +1269,7 @@ async function replaceContainer(name) {
   if (selected.digest !== update.oldDigest) throw new Error("Der Container hat sich seit der Update-Prüfung verändert. Bitte erneut prüfen.");
 
   const wasRunning = selected.status === "running";
+  if (wasRunning) await assertMemoryBudgetForStart(containerMemoryBytes(selected), [selected.name]);
   const backupPath = await saveBackup(name, record, update);
   const replacementImage = update.newImage || update.image;
   if (replacementImage !== update.image && shouldPullImage(replacementImage)) {
@@ -1308,6 +1318,10 @@ async function containerSettings(name) {
 }
 
 async function updateContainerSettings(name, input) {
+  return recreationLock.run(name, () => updateContainerSettingsLocked(name, input));
+}
+
+async function updateContainerSettingsLocked(name, input) {
   const { records, containers } = await currentState();
   const selected = containers.find((container) => container.name === name);
   const record = records.find((item) => String(item.id || item.configuration?.id) === name);
@@ -1319,6 +1333,7 @@ async function updateContainerSettings(name, input) {
   // keep its stored value instead of silently wiping the secret on replace.
   const mergedVariables = mergeSecretVariables(settings.variables, record.configuration?.initProcess?.environment);
   const wasRunning = selected.status === "running";
+  if (wasRunning) await assertMemoryBudgetForStart(settings.memoryMb * 1024 ** 2, [selected.name]);
   const image = String(record.configuration?.image?.reference || selected.image || "");
   if (!image) throw new Error("Image-Referenz fehlt.");
   const backupPath = await saveBackup(name, record, { type: "settings", requestedAt: new Date().toISOString() });
@@ -1415,10 +1430,16 @@ function applySecurityHeaders(res) {
 }
 
 async function readBody(req) {
-  // Logins only ever carry small credentials; keep the unauthenticated body
-  // budget tiny so pre-auth floods cannot pin megabytes in parsed JSON.
+  // Byte-genaue Obergrenze: Content-Length ist nur ein Hinweis, ohne ihn greift 1 MB.
+  // Anmeldungen tragen winzige Zugangsdaten und erhalten das kleinste Budget vor dem Parsen.
   const url = String(req.url || "");
-  const limit = url.startsWith("/api/compose/analyze") ? 2_200_000 : url === "/api/auth/login" ? 16_384 : 524_288;
+  const limit = url.startsWith("/api/compose/analyze")
+    ? 2_200_000
+    : url === "/api/auth/login"
+      ? 16_384
+      : Number(req.headers["content-length"] || 0) > 0
+        ? Math.max(Number(req.headers["content-length"]), 65_536)
+        : 1_048_576;
   const chunks = [];
   let received = 0;
   for await (const chunk of req) {
