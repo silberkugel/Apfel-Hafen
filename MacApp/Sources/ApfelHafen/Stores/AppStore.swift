@@ -13,12 +13,17 @@ final class AppStore {
   var containerServiceRunning = false
   var serverReachable = false
   var serviceUpdateRequired = false
+  var appVersion = ""
+  var appUpdateAvailable = false
+  var appUpdateVersion = ""
+  var appUpdateUrl = ""
   var volumeBasePath = ""
   var backupBasePath = ""
   var networkAccess = false
   var isWorking = false
   var message = ""
   var errorMessage = ""
+  private var appReleaseCheckedAt = Date.distantPast
 
   var dataDirectory: URL {
     fileManager.homeDirectoryForCurrentUser
@@ -45,11 +50,44 @@ final class AppStore {
       .flatMap { $0.data(using: .utf8) }
       .flatMap { try? JSONDecoder().decode(ServerStatus.self, from: $0) }
     let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    appVersion = bundleVersion ?? ""
     let bundledBuild = Bundle.main.resourceURL
       .map { $0.appending(path: "Server/BUILD-ID.txt") }
       .flatMap { try? String(contentsOf: $0, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) }
     serviceUpdateRequired = serverReachable && (serverStatus?.version != bundleVersion || serverStatus?.build != bundledBuild)
     loadSettings()
+    checkAppRelease()
+  }
+
+  // Best effort: the app cannot update itself (signed apps), so it only checks
+  // the published GitHub releases and guides the manual DMG download. A failed
+  // check stays quiet and is retried on the next refresh.
+  private func checkAppRelease() {
+    appUpdateAvailable = false
+    appUpdateVersion = ""
+    appUpdateUrl = ""
+    guard !appVersion.isEmpty, Date().timeIntervalSince(appReleaseCheckedAt) > 10 * 60 else { return }
+    let output = try? ProcessRunner.run(
+      "/usr/bin/curl",
+      ["--silent", "--fail", "--max-time", "5", "https://api.github.com/repos/silberkugel/Apfel-Hafen/releases/latest"],
+      timeout: 8
+    )
+    guard let output, let data = output.data(using: .utf8) else { return }
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    guard let release = try? decoder.decode(LatestRelease.self, from: data), let tagName = release.tagName else { return }
+    appReleaseCheckedAt = Date()
+    var latest = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
+    if latest.hasPrefix("v") { latest.removeFirst() }
+    guard VersionComparison.isStrictlyNewer(latest, than: appVersion) else { return }
+    appUpdateAvailable = true
+    appUpdateVersion = latest
+    appUpdateUrl = release.htmlUrl ?? "https://github.com/silberkugel/Apfel-Hafen/releases"
+  }
+
+  func openAppDownload() {
+    guard let url = URL(string: appUpdateUrl) else { return }
+    NSWorkspace.shared.open(url)
   }
 
   func activateBundledServiceIfNeeded() {

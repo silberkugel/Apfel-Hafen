@@ -130,6 +130,18 @@ test("native app refreshes an outdated bundled background service", async () => 
   assert.match(runScript, /BUILD-ID\.txt/);
 });
 
+test("native app checks for a new release and guides the manual DMG download", async () => {
+  const [store, view] = await Promise.all([
+    readFile(new URL("../MacApp/Sources/ApfelHafen/Stores/AppStore.swift", import.meta.url), "utf8"),
+    readFile(new URL("../MacApp/Sources/ApfelHafen/Views/ContentView.swift", import.meta.url), "utf8"),
+  ]);
+  assert.match(store, /api\.github\.com\/repos\/silberkugel\/Apfel-Hafen\/releases\/latest/);
+  assert.match(store, /appReleaseCheckedAt/);
+  assert.match(store, /openAppDownload/);
+  assert.match(view, /store\.appUpdateAvailable/);
+  assert.match(view, /Download öffnen/);
+});
+
 test("LaunchAgent creation exposes all four launchd start options", async () => {
   const client = await readFile(new URL("../src/LaunchdScheduleOptions.jsx", import.meta.url), "utf8");
 
