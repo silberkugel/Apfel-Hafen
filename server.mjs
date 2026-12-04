@@ -1437,10 +1437,16 @@ function applySecurityHeaders(res) {
 }
 
 async function readBody(req) {
-  // Logins only ever carry small credentials; keep the unauthenticated body
-  // budget tiny so pre-auth floods cannot pin megabytes in parsed JSON.
+  // Byte-genaue Obergrenze: Content-Length ist nur ein Hinweis, ohne ihn greift 1 MB.
+  // Anmeldungen tragen winzige Zugangsdaten und erhalten das kleinste Budget vor dem Parsen.
   const url = String(req.url || "");
-  const limit = url.startsWith("/api/compose/analyze") ? 2_200_000 : url === "/api/auth/login" ? 16_384 : 524_288;
+  const limit = url.startsWith("/api/compose/analyze")
+    ? 2_200_000
+    : url === "/api/auth/login"
+      ? 16_384
+      : Number(req.headers["content-length"] || 0) > 0
+        ? Math.max(Number(req.headers["content-length"]), 65_536)
+        : 1_048_576;
   const chunks = [];
   let received = 0;
   for await (const chunk of req) {
