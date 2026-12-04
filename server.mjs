@@ -1219,10 +1219,12 @@ async function checkUpdate(name) {
 }
 
 /**
- * Findet für gepinnte Versions-Tags (z. B. v0.13.2) oder Digest-Referenzen
- * eine neuere Veröffentlichung in der Registry. Liefert null, wenn die
- * Registry nicht unterstützt wird, nicht erreichbar ist oder keine
- * neuere Version existiert.
+ * Findet für gepinnte Versions-Tags (z. B. v0.13.2) eine neuere
+ * Veröffentlichung derselben Hauptversion in der Registry. Reine
+ * Digest-Referenzen verraten die laufende Version nicht und erhalten
+ * keinen Vorschlag; steht zusätzlich ein Tag dabei, zählt dieses.
+ * Liefert null, wenn die Registry nicht unterstützt wird, nicht
+ * erreichbar ist oder keine neuere Version existiert.
  */
 async function findVersionTagUpdate(image) {
   const parsed = parseImageReference(image);

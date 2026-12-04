@@ -203,6 +203,23 @@ geprüft und installiert werden.
 - Alle Meldungen deutsch zuerst; englische Texte parallel in
   `src/i18n.js` und `lib/server-i18n.mjs`.
 
+### Container-Updates
+
+- Der Update-Check schlägt nur noch Versionen derselben Hauptversion und
+  derselben Genauigkeit vor: `postgres:16` bleibt bei 16, `node:20` bei 20,
+  `nginx:1.27` wird höchstens zu 1.28, aber nie zu 1.29.1. Sprünge über
+  eine Hauptversion sind eine bewusste manuelle Aktion des Benutzers.
+- Digest-gepinnte Images (`image@sha256:…`) erhalten keinen
+  Versionsvorschlag mehr, weil die laufende Version unbekannt ist; steht
+  zusätzlich ein Tag dabei, zählt dieses. Dies nimmt einen Punkt aus den
+  Release-Notes 0.3.8 zurück.
+- Das RAM-Budget wird auch auf den bislang ungeprüften Startpfaden
+  abgeglichen: Start nach dem Ersetzen, Start nach einer
+  Einstellungsänderung und „Erstellen und starten“.
+- Ersetzen und Einstellungsänderung laufen pro Container nur einmal
+  gleichzeitig; ein Löschvorgang wird während eines solchen Laufs
+  abgelehnt.
+
 Akzeptanzkriterien:
 
 - Der Update-Pfad lädt ausschließlich von `github.com` /
@@ -217,3 +234,11 @@ Akzeptanzkriterien:
 - Alle bestehenden Tests bleiben grün; neue Unit- und Meta-Tests
   decken Versionsprüfung, Host-Fixierung, Prüfsummen-Verifikation,
   Austausch und Rollback ab.
+- Der Update-Check schlägt keine Hauptversionssprünge vor und behält
+  die Genauigkeit gleitender Tags bei; Digest-Referenzen ohne Tag
+  erhalten keinen Vorschlag.
+- Alle Startpfade — Einzelcontainer, Neustart, Stacks, Compose,
+  Erstellen mit Start, Ersetzen, Einstellungsänderung und Builder —
+  laufen durch das RAM-Budget; der Meta-Test deckt die neuen Stellen ab.
+- Ersetzen und Einstellungsänderung sind pro Container gesperrt; ein
+  Löschvorgang während eines solchen Laufs wird abgelehnt.
