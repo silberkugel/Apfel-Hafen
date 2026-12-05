@@ -31,10 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct ApfelHafenApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+  @State private var store = AppStore()
 
   var body: some Scene {
     WindowGroup("Apfel-Hafen", id: "main") {
-      ContentView()
+      ContentView(store: store)
         .frame(minWidth: 720, minHeight: 560)
     }
     .windowResizability(.contentMinSize)
