@@ -1,10 +1,9 @@
 import SwiftUI
 
 struct ContentView: View {
-  @State private var store = AppStore()
+  @Bindable var store: AppStore
 
   var body: some View {
-    @Bindable var store = store
     ScrollView {
       VStack(spacing: 24) {
         header

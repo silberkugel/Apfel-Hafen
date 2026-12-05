@@ -24,6 +24,7 @@ final class AppStore {
   var message = ""
   var errorMessage = ""
   private var appReleaseCheckedAt = Date.distantPast
+  private var appReleaseCheckRunning = false
 
   var dataDirectory: URL {
     fileManager.homeDirectoryForCurrentUser
@@ -60,29 +61,47 @@ final class AppStore {
   }
 
   // Best effort: the app cannot update itself (signed apps), so it only checks
-  // the published GitHub releases and guides the manual DMG download. A failed
-  // check stays quiet and is retried on the next refresh.
+  // the published GitHub releases and guides the manual DMG download. The check
+  // runs asynchronously so it never blocks the main thread (a synchronous
+  // network call here kept the window from appearing at launch). It runs at
+  // most once every 10 minutes, also after a failure, and a failed check stays
+  // quiet.
   private func checkAppRelease() {
-    appUpdateAvailable = false
-    appUpdateVersion = ""
-    appUpdateUrl = ""
-    guard !appVersion.isEmpty, Date().timeIntervalSince(appReleaseCheckedAt) > 10 * 60 else { return }
-    let output = try? ProcessRunner.run(
-      "/usr/bin/curl",
-      ["--silent", "--fail", "--max-time", "5", "https://api.github.com/repos/silberkugel/Apfel-Hafen/releases/latest"],
-      timeout: 8
-    )
-    guard let output, let data = output.data(using: .utf8) else { return }
+    guard !appVersion.isEmpty, !appReleaseCheckRunning, Date().timeIntervalSince(appReleaseCheckedAt) > 10 * 60 else { return }
+    appReleaseCheckRunning = true
+    appReleaseCheckedAt = Date()
+    let currentVersion = appVersion
+    Task { [weak self] in
+      let latest = await Self.fetchLatestRelease()
+      guard let self else { return }
+      self.appReleaseCheckRunning = false
+      guard let latest else { return }
+      if VersionComparison.isStrictlyNewer(latest.version, than: currentVersion) {
+        self.appUpdateAvailable = true
+        self.appUpdateVersion = latest.version
+        self.appUpdateUrl = latest.url
+      } else {
+        self.appUpdateAvailable = false
+        self.appUpdateVersion = ""
+        self.appUpdateUrl = ""
+      }
+    }
+  }
+
+  private nonisolated static func fetchLatestRelease() async -> (version: String, url: String)? {
+    guard let url = URL(string: "https://api.github.com/repos/silberkugel/Apfel-Hafen/releases/latest") else { return nil }
+    var request = URLRequest(url: url, timeoutInterval: 5)
+    request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+    guard
+      let (data, response) = try? await URLSession.shared.data(for: request),
+      (response as? HTTPURLResponse)?.statusCode == 200
+    else { return nil }
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    guard let release = try? decoder.decode(LatestRelease.self, from: data), let tagName = release.tagName else { return }
-    appReleaseCheckedAt = Date()
+    guard let release = try? decoder.decode(LatestRelease.self, from: data), let tagName = release.tagName else { return nil }
     var latest = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
     if latest.hasPrefix("v") { latest.removeFirst() }
-    guard VersionComparison.isStrictlyNewer(latest, than: appVersion) else { return }
-    appUpdateAvailable = true
-    appUpdateVersion = latest
-    appUpdateUrl = release.htmlUrl ?? "https://github.com/silberkugel/Apfel-Hafen/releases"
+    return (latest, release.htmlUrl ?? "https://github.com/silberkugel/Apfel-Hafen/releases")
   }
 
   func openAppDownload() {
