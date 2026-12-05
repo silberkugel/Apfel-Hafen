@@ -66,7 +66,10 @@ fi
 
 if [[ "$SIGNING_IDENTITY" != "-" ]]; then
   for binary in "$SERVER/runtime/node" "$SERVER/auth/pam-auth" "$MACOS/ApfelHafenService" "$MACOS/ApfelHafen"; do
-    if ! /usr/bin/codesign --display --verbose=2 "$binary" 2>&1 | grep -q 'flags=.*runtime'; then
+    # Ausgabe erst einsammeln: Mit pipefail scheitert eine Pipe in grep -q durch
+    # SIGPIPE scheitern, sobald grep früh beendet.
+    signature_info="$(/usr/bin/codesign --display --verbose=2 "$binary" 2>&1)"
+    if [[ "$signature_info" != *flags=*runtime* ]]; then
       print -u2 -- "Hardened Runtime fehlt bei: $binary"
       exit 1
     fi

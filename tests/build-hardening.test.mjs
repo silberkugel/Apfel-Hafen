@@ -31,7 +31,8 @@ test("developer-id builds use hardened runtime, node JIT entitlements and full n
   assert.match(app, /SIGN_ARGS=\(--force --timestamp --options runtime --sign "\$SIGNING_IDENTITY"\)/);
   assert.match(app, /NODE_SIGN_ARGS=\("\$\{SIGN_ARGS\[@\]\}" --entitlements "\$NODE_ENTITLEMENTS"\)/, "Node bekommt JIT-Rechte");
   assert.match(app, /codesign "\$\{NODE_SIGN_ARGS\[@\]\}" "\$SERVER\/runtime\/node"/);
-  assert.match(app, /flags=\.\*runtime/, "Hardened Runtime wird nachgeprüft");
+  assert.match(app, /\*flags=\*runtime\*/, "Hardened Runtime wird nachgeprüft");
+  assert.doesNotMatch(app, /codesign [^\n]*\| grep -q/, "kein grep -q hinter codesign (SIGPIPE + pipefail)");
   assert.match(entitlements, /com\.apple\.security\.cs\.allow-jit/);
   assert.doesNotMatch(entitlements, /disable-library-validation|get-task-allow/, "keine unnötigen Lockerungen");
   assert.match(dmg, /stapler staple "\$APP"/, "App selbst wird notarisiert und gestapelt");
