@@ -12,6 +12,7 @@
     "release": "zsh scripts/build-dmg.sh",
     "app": "zsh scripts/build-app.sh",
     "dmg": "zsh scripts/build-dmg.sh",
+    "signing:check": "zsh scripts/check-signing.sh",
     "start": "node server.mjs",
     "test": "node --test tests/*.test.mjs && vitest run tests/*.test.jsx",
     "test:launchd": "node scripts/test-launchd.mjs"
