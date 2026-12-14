@@ -242,3 +242,20 @@ Akzeptanzkriterien (alle erfüllt):
   laufen durch das RAM-Budget; der Meta-Test deckt die neuen Stellen ab.
 - Ersetzen und Einstellungsänderung sind pro Container gesperrt; ein
   Löschvorgang während eines solchen Laufs wird abgelehnt.
+
+## 0.3.11 – Startfehler der signierten App (veröffentlicht)
+
+- Die gebündelte Node.js-Laufzeit erhält unter der Hardened Runtime die
+  nötigen JIT-Rechte; ohne sie startete der Hintergrunddienst in 0.3.10
+  nicht.
+- Die native App prüft neue Versionen asynchron, damit das Fenster beim
+  Start sofort erscheint.
+- Der Release-Build unterstützt Developer-ID-Signatur und Notarisierung
+  von App und DMG.
+
+Akzeptanzkriterien:
+
+- Der Release-Build bricht ab, wenn die signierte Node.js-Laufzeit nicht
+  startet.
+- Nur `runtime/node` erhält zusätzliche Entitlements.
+- Alle bestehenden Tests bleiben grün.
