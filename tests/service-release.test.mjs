@@ -122,6 +122,8 @@ test("native app refreshes an outdated bundled background service", async () => 
   assert.match(store, /activateBundledServiceIfNeeded/);
   assert.match(store, /serviceUpdateRequired \|\| !serverReachable/);
   assert.match(store, /try service\.register\(\)/);
+  assert.match(store, /try service\.unregister\(\)\s+try await Task\.sleep\(for: \.seconds\(6\)\)\s+try service\.register\(\)/, "Neuanmeldung mit Pause, falls macOS die alte Signaturbindung behält");
+  assert.match(store, /if await waitForBundledService\(\) \{ return reportServiceActivated\(\) \}/, "Erfolg erst melden, wenn der Dienst antwortet");
   assert.match(runScript, /--unregister-service/);
   assert.match(runScript, /--register-service/);
   assert.match(runScript, /api\/status/);

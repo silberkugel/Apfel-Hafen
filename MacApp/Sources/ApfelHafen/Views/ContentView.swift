@@ -17,7 +17,7 @@ struct ContentView: View {
       .frame(maxWidth: .infinity)
     }
     .background(.background.secondary)
-    .task { store.activateBundledServiceIfNeeded() }
+    .task { await store.activateBundledServiceIfNeeded() }
   }
 
   private var header: some View {
@@ -81,14 +81,14 @@ struct ContentView: View {
         storagePathPickers
         Toggle("Zugriff aus dem lokalen Netzwerk erlauben (0.0.0.0)", isOn: $store.networkAccess)
         HStack {
-          Button("Änderungen speichern") { store.configure() }
+          Button("Änderungen speichern") { store.configure() }.disabled(store.isWorking)
           Button("Weboberfläche öffnen") { store.openWebInterface() }.buttonStyle(.borderedProminent)
           Button("Protokolle") { store.openLogs() }
           Spacer()
           if store.serviceState == .approvalRequired {
             Button("In Systemeinstellungen freigeben") { store.openApprovalSettings() }
           }
-          Button("Dienst deaktivieren", role: .destructive) { store.stopService() }
+          Button("Dienst deaktivieren", role: .destructive) { store.stopService() }.disabled(store.isWorking)
         }
       }.padding(8)
     }
