@@ -21,6 +21,9 @@ laufende Weboberfläche voraus.
 
 - Das Fenster erscheint beim Start sofort. Die Suche nach neuen Versionen
   läuft im Hintergrund und höchstens alle zehn Minuten.
+- Nach einem Update prüft die App, ob der Hintergrunddienst wirklich
+  antwortet. Hält macOS noch die Signatur der vorigen Version fest, meldet
+  sie den Dienst mit einer Pause neu an.
 
 ## Signatur und Notarisierung
 

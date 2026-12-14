@@ -109,18 +109,58 @@ final class AppStore {
     NSWorkspace.shared.open(url)
   }
 
-  func activateBundledServiceIfNeeded() {
+  // After an update macOS can keep the launch constraint of the previous
+  // binary, above all when the signature changed (ad-hoc to Developer ID).
+  // launchd then refuses to start the service (EX_CONFIG) although
+  // SMAppService reports it as enabled. Registering again right away keeps the
+  // stale constraint, so the result is verified and the service is registered
+  // anew after a pause.
+  func activateBundledServiceIfNeeded() async {
+    guard !isWorking else { return }
     refresh()
     guard serviceState == .running, serviceUpdateRequired || !serverReachable else { return }
     isWorking = true
-    defer { isWorking = false; refresh() }
+    defer { isWorking = false }
+    message = "Der Hintergrunddienst wird auf die aktuelle App-Version gebracht …"
+    errorMessage = ""
     do {
       try service.register()
-      message = "Der aktuelle Hintergrunddienst wurde aktiviert."
-      errorMessage = ""
+      if await waitForBundledService() { return reportServiceActivated() }
+      for _ in 0..<2 {
+        try service.unregister()
+        try await Task.sleep(for: .seconds(6))
+        try service.register()
+        if await waitForBundledService() { return reportServiceActivated() }
+        // Waiting for the user's approval is not a failed start.
+        if serviceState == .approvalRequired { break }
+      }
+      message = ""
+      errorMessage = serviceState == .approvalRequired
+        ? "Bitte den Hintergrunddienst in den Systemeinstellungen unter Anmeldeobjekte freigeben."
+        : "Der Hintergrunddienst startet nicht. Bitte „Dienst deaktivieren“ wählen, die App beenden, neu öffnen und den Dienst wieder einrichten. Einzelheiten stehen in den Protokollen."
     } catch {
+      // Never leave the service unregistered because an attempt was interrupted.
+      if service.state == .notInstalled { try? service.register() }
+      refresh()
+      message = ""
       errorMessage = "Der Hintergrunddienst konnte nicht aktualisiert werden: \(error.localizedDescription)"
     }
+  }
+
+  private func reportServiceActivated() {
+    message = "Der aktuelle Hintergrunddienst wurde aktiviert."
+    errorMessage = ""
+  }
+
+  // True once the server answers with exactly the bundled version and build.
+  private func waitForBundledService(seconds: Int = 12) async -> Bool {
+    for _ in 0..<seconds {
+      try? await Task.sleep(for: .seconds(1))
+      refresh()
+      if serverReachable && !serviceUpdateRequired { return true }
+      if serviceState == .approvalRequired { return false }
+    }
+    return false
   }
 
   func chooseVolumePath() {
