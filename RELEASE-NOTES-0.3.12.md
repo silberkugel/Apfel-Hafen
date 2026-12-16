@@ -1,5 +1,7 @@
 # Apfel-Hafen 0.3.12
 
+Veröffentlicht am 16. Dezember 2026.
+
 ## Container-Autostart nach Mac-Neustart
 
 - Die Option „Nach Mac-Neustart starten“ lässt sich beim Anlegen und später
