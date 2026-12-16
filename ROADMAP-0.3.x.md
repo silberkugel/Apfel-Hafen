@@ -260,7 +260,7 @@ Akzeptanzkriterien:
 - Nur `runtime/node` erhält zusätzliche Entitlements.
 - Alle bestehenden Tests bleiben grün.
 
-## 0.3.12 – Container-Autostart (in Entwicklung)
+## 0.3.12 – Container-Autostart (veröffentlicht)
 
 - Administratoren können Autostart beim Anlegen und in den
   Container-Informationen einzeln aktivieren.
