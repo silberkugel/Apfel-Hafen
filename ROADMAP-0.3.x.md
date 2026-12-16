@@ -259,3 +259,16 @@ Akzeptanzkriterien:
   startet.
 - Nur `runtime/node` erhält zusätzliche Entitlements.
 - Alle bestehenden Tests bleiben grün.
+
+## 0.3.12 – Container-Autostart (in Entwicklung)
+
+- Administratoren können Autostart beim Anlegen und in den
+  Container-Informationen einzeln aktivieren.
+- Der Dienst versucht den Start ausgewählter Container einmal pro Mac-Start.
+  Bereits laufende Container werden übersprungen.
+- Der Containerstart verwendet die vorhandene RAM-Budgetprüfung. Fehler
+  erscheinen im Dienstprotokoll und verhindern weitere Startversuche nicht.
+
+Akzeptanzkriterium: Nach einem Mac-Neustart startet ein ausgewählter
+Testcontainer. Nach manuellem Stopp und einem Neustart nur des
+Apfel-Hafen-Dienstes bleibt er gestoppt.

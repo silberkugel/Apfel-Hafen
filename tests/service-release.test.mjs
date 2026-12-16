@@ -165,7 +165,7 @@ test("existing user LaunchAgents can be edited through the protected API", async
   assert.match(client, /launchdDraftFromService/);
 });
 
-test("0.3.11 release metadata publishes the aligned downloads", async () => {
+test("0.3.12 release metadata aligns the download names", async () => {
   const [packageSource, readmeDe, readmeEn, publishedNotes, releaseNotes] = await Promise.all([
     readFile(new URL("../package.json", import.meta.url), "utf8"),
     readFile(new URL("../README-DE.md", import.meta.url), "utf8"),
@@ -174,14 +174,23 @@ test("0.3.11 release metadata publishes the aligned downloads", async () => {
     readFile(new URL("../RELEASE-NOTES-0.3.11.md", import.meta.url), "utf8"),
   ]);
 
-  assert.equal(JSON.parse(packageSource).version, "0.3.11");
-  assert.match(readmeDe, /Apfel-Hafen-0\.3\.11-macos-arm64\.zip/);
-  assert.match(readmeEn, /Apfel-Hafen-0\.3\.11-macos-arm64\.dmg/);
+  assert.equal(JSON.parse(packageSource).version, "0.3.12");
+  assert.match(readmeDe, /Apfel-Hafen-0\.3\.12-macos-arm64\.zip/);
+  assert.match(readmeEn, /Apfel-Hafen-0\.3\.12-macos-arm64\.dmg/);
+  const nextNotes = await readFile(new URL("../RELEASE-NOTES-0.3.12.md", import.meta.url), "utf8");
+  assert.match(nextNotes, /^# Apfel-Hafen 0\.3\.12$/m);
   assert.match(publishedNotes, /^# Apfel-Hafen 0\.3\.10$/m);
   assert.match(publishedNotes, /Veröffentlicht am 4\. Dezember 2026\./);
   assert.match(releaseNotes, /^# Apfel-Hafen 0\.3\.11$/m);
   assert.match(releaseNotes, /Veröffentlicht am 14\. Dezember 2026\./);
   assert.doesNotMatch(releaseNotes, /\(in Entwicklung\)/);
+});
+
+test("container autostart requires a local admin and uses the existing budget-checked lifecycle", async () => {
+  const server = await readFile(new URL("../server.mjs", import.meta.url), "utf8");
+  assert.match(server, /req\.method === "PUT" && autostartMatch[\s\S]*?requireLocalOrigin\(req\)[\s\S]*?currentSession\(req\)[\s\S]*?await containerAutostart\.set\(name, enabled\)/);
+  assert.match(server, /async function recoverContainersAfterComputerRestart\(\)[\s\S]*?await executeLifecycle\("start", current\)/);
+  assert.match(server, /async function executeLifecycle\(action, selected\)[\s\S]*?assertMemoryBudgetForStart\(containerMemoryBytes\(selected\), \[selected\.name\]\)/);
 });
 
 test("0.3.6 supports protected external backup destinations", async () => {
