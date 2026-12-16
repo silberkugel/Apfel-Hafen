@@ -29,6 +29,7 @@ import { recoveryActions, restoreStopSource, safeStackSummary, stackManifest, st
 import { acquireServiceLock, installServiceLogContext, releaseServiceLock, serviceRuntimePaths } from "./lib/service-runtime.mjs";
 import { createGuestReadCache, createGuestReadGuard, guestReadPaths, guestReadRateLimited } from "./lib/guest-read-guard.mjs";
 import { buildSwapScript, fetchLatestAppRelease, stageAppUpdate } from "./lib/app-update.mjs";
+import { createContainerAutostart } from "./lib/container-autostart.mjs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const logContext = installServiceLogContext();
@@ -111,6 +112,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   });
 }
 const settingsPath = appPaths.settings;
+const containerAutostart = createContainerAutostart(join(appPaths.base, "container-autostart.json"));
 const backupLocationMarker = ".apfel-hafen-backup-location";
 const defaultSettings = { volumeBasePath: join(homedir(), "ContainerVolumes"), backupBasePath: appPaths.backups, listenHost: localListenHost, memoryBudgetMb: 0 };
 const englishMessages = new Map([
@@ -676,6 +678,25 @@ async function recoverManagedStacks() {
   }
 }
 
+async function recoverContainersAfterComputerRestart() {
+  const boot = await runProcess("/usr/sbin/sysctl", ["-n", "kern.boottime"]);
+  const seconds = boot.code === 0 && boot.stdout.match(/sec\s*=\s*(\d+)/)?.[1];
+  if (!seconds) throw new Error("macOS-Startzeit konnte nicht ermittelt werden.");
+  const selected = await containerAutostart.selected();
+  const { containers } = selected.size ? await currentState() : { containers: [] };
+  const results = await containerAutostart.recover(`macos-${seconds}`, containers, async ({ name }) => {
+    const current = (await currentState()).containers.find((item) => item.name === name);
+    if (!current) throw new Error("Container ist nicht mehr vorhanden.");
+    if (current.status === "running") return;
+    if (!containerMemoryBytes(current)) throw new Error("RAM-Limit für die Budgetprüfung fehlt.");
+    await executeLifecycle("start", current);
+  });
+  for (const result of results) {
+    if (result.started) console.log(`Apfel-Hafen: Container-Autostart für ${result.name} erfolgreich.`);
+    else console.error(`Apfel-Hafen: Container-Autostart für ${result.name}: ${result.error}`);
+  }
+}
+
 function runtimePort(value) {
   const match = String(value).match(/^(?:(\d+):)?(\d+)(?:\/(tcp|udp))?$/i);
   if (!match || !match[1]) throw new Error(`Die Portfreigabe „${value}“ ist nicht ausführbar.`);
@@ -1146,6 +1167,7 @@ async function createContainer(input) {
   if (draft.start) await assertMemoryBudgetForStart(draft.memoryMb * 1024 ** 2);
   for (const volume of draft.volumes) await mkdir(volume.source, { recursive: true });
   await runContainer(buildNewContainerArgs(draft), 600_000);
+  await containerAutostart.set(draft.name, draft.startOnBoot);
   try {
     if (draft.start) await runContainer(["start", draft.name]);
   } catch (error) {
@@ -1170,6 +1192,7 @@ async function deleteContainer(name, input) {
     return relation && !relation.startsWith("..") && !isAbsolute(relation);
   });
   await runContainer(["delete", ...(selected.status === "running" ? ["--force"] : []), name]);
+  await containerAutostart.set(name, false);
   if (input?.deleteVolumes) {
     for (const source of removableSources) await rm(source, { recursive: true, force: true });
   }
@@ -1596,7 +1619,9 @@ async function handleApi(req, res, pathname) {
       // Admin reads stay uncached; guests get the redacted view from a
       // short-lived shared cache so repeated polls reuse one CLI call.
       const { containers } = currentSession(req) ? await currentState() : await guestContainersCache.read("containers", currentState);
-      return json(res, 200, { containers: currentSession(req) ? containers : redactContainers(containers), refreshedAt: new Date().toISOString() });
+      const selected = currentSession(req) ? await containerAutostart.selected() : null;
+      const visible = selected ? containers.map((item) => ({ ...item, startOnBoot: selected.has(item.name) })) : redactContainers(containers);
+      return json(res, 200, { containers: visible, refreshedAt: new Date().toISOString() });
     }
     if (req.method === "GET" && pathname === "/api/services/launchd") {
       const services = currentSession(req) ? await listLaunchdServices({ runProcess }) : await guestLaunchdCache.read("launchd", () => listLaunchdServices({ runProcess }));
@@ -1936,6 +1961,19 @@ async function handleApi(req, res, pathname) {
       if (!requireLocalOrigin(req)) return json(res, 403, { error: "Container-Einstellungen dürfen nur von der lokalen Oberfläche geändert werden." });
       return json(res, 200, { ok: true, ...(await updateContainerSettings(name, await readBody(req))) });
     }
+    const autostartMatch = pathname.match(/^\/api\/containers\/([^/]+)\/autostart$/);
+    if (req.method === "PUT" && autostartMatch) {
+      if (!requireLocalOrigin(req)) return json(res, 403, { error: "Container-Einstellungen dürfen nur von der lokalen Oberfläche geändert werden." });
+      if (!currentSession(req)) return json(res, 401, { error: "Bitte als macOS-Administrator anmelden." });
+      const name = decodeURIComponent(autostartMatch[1]);
+      const { enabled } = await readBody(req);
+      if (typeof enabled !== "boolean") return json(res, 400, { error: "Ungültige Autostart-Einstellung." });
+      if (!(await currentState()).containers.some((item) => item.name === name)) {
+        return json(res, 404, { error: "Container ist nicht mehr vorhanden. Bitte Liste aktualisieren." });
+      }
+      await containerAutostart.set(name, enabled);
+      return json(res, 200, { startOnBoot: enabled });
+    }
     const deleteMatch = pathname.match(/^\/api\/containers\/([^/]+)$/);
     if (req.method === "DELETE" && deleteMatch) {
       if (!requireLocalOrigin(req)) return json(res, 403, { error: "Container dürfen nur von der lokalen Oberfläche gelöscht werden." });
@@ -2079,7 +2117,10 @@ function scheduleListenHost(host) {
 
 try {
   await listen((await readSettings()).listenHost);
-  setTimeout(() => recoverManagedStacks(), 1500);
+  setTimeout(async () => {
+    await recoverManagedStacks().catch((error) => console.error(`Apfel-Hafen: Stack-Wiederanlauf: ${error.message}`));
+    await recoverContainersAfterComputerRestart().catch((error) => console.error(`Apfel-Hafen: Container-Autostart: ${error.message}`));
+  }, 1500);
 } catch (error) {
   reportListenError(error);
   releaseInstanceLock();
