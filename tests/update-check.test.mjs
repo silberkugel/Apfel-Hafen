@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { dockerHubSearchInput, isLocalImageReference, shouldPullImage, updateCheckResult } from "../lib/image-policy.mjs";
+import { dockerHubSearchInput, isDigestOnlyReference, isLocalImageReference, shouldPullImage, updateCheckResult } from "../lib/image-policy.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -65,4 +65,18 @@ test("reports changed digests as available for local and public images", () => {
 test("the frontend displays the update-check response message", async () => {
   const source = await readFile(join(root, "src/main.jsx"), "utf8");
   assert.match(source, /setNotice\(data\.message \|\| "OK"\)/);
+});
+
+test("distinguishes digest-only references from tagged ones", () => {
+  const digest = `sha256:${"a".repeat(64)}`;
+  assert.equal(isDigestOnlyReference(`docker.io/evcc/evcc@${digest}`), true);
+  assert.equal(isDigestOnlyReference(`localhost:5000/app@${digest}`), true);
+  assert.equal(isDigestOnlyReference(`docker.io/evcc/evcc:0.321.1@${digest}`), false);
+  assert.equal(isDigestOnlyReference("docker.io/evcc/evcc:0.321.1"), false);
+});
+
+test("the update check says so when a digest's version is unknown", async () => {
+  const source = await readFile(join(root, "server.mjs"), "utf8");
+  assert.match(source, /!versionUpdate\.currentTag && shouldPullImage\(selected\.image\) && isDigestOnlyReference\(selected\.image\)\) check = \{ \.\.\.check, message: UNKNOWN_DIGEST_VERSION_MESSAGE \}/);
+  assert.match(source, /\[UNKNOWN_DIGEST_VERSION_MESSAGE, "/);
 });
