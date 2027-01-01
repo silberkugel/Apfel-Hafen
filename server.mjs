@@ -10,10 +10,10 @@ import { disabledFromLaunchctl, launchAgentPlist, programFromLaunchctl } from ".
 import { parseContainers } from "./lib/container-parser.mjs";
 import { buildCreateArgs, editableContainerSettings, imageDigestFromInspect, mergeSecretVariables, pinnedImage, replacementSummary } from "./lib/recreate-args.mjs";
 import { buildNewContainerArgs, parseImageNames, validateContainerDraft, validateContainerSettings } from "./lib/container-create.mjs";
-import { dockerHubSearchInput, shouldPullImage, updateCheckResult } from "./lib/image-policy.mjs";
+import { dockerHubSearchInput, isDigestOnlyReference, shouldPullImage, UNKNOWN_DIGEST_VERSION_MESSAGE, updateCheckResult } from "./lib/image-policy.mjs";
 import { imageProjectPath, imageVersion, latestStableTag, openCodeImageResult, openCodeSearchInput, parseComposeOpenCodeImages } from "./lib/opencode-source.mjs";
 import { createRecreationLock, RECREATION_BUSY_MESSAGE } from "./lib/recreation-lock.mjs";
-import { findNewerVersion, isVersionTag, listRegistryTags, parseImageReference, registryManifestDigest, withTag } from "./lib/registry-tags.mjs";
+import { findVersionUpdate, registryManifestDigest } from "./lib/registry-tags.mjs";
 import { localListenHost, normalizeListenHost, requestMatchesOrigin } from "./lib/network-settings.mjs";
 import { installCustomCertificate, loadTlsCertificate, removeCustomCertificate } from "./lib/tls-certificates.mjs";
 import { prepareApplicationData } from "./lib/app-paths.mjs";
@@ -146,6 +146,7 @@ const englishMessages = new Map([
   ["Image-Referenz oder bisheriger Digest fehlt.", "The image reference or previous digest is missing."],
   ["Lokales Image ist aktuell. Für lokale Images ist kein Registry-Update verfügbar.", "The local image is current. Registry updates are not available for local images."],
   ["Kein Image-Update verfügbar.", "No image update is available."],
+  [UNKNOWN_DIGEST_VERSION_MESSAGE, "The container is pinned to a fixed image digest. Its version could not be determined, so it is unknown whether an update is available."],
   ["Image-Update ist verfügbar.", "An image update is available."],
   ["Bitte das Update unmittelbar vor dem Ersetzen erneut prüfen.", "Check for updates again immediately before replacing the container."],
   ["Für diesen Container wurde kein neuer Image-Digest gefunden.", "No new image digest was found for this container."],
@@ -1217,8 +1218,9 @@ async function checkUpdate(name) {
   let digest = newDigest;
 
   if (!check.available) {
-    const versionUpdate = await findVersionTagUpdate(selected.image);
-    if (versionUpdate) {
+    const versionUpdate = await findVersionUpdate(selected.image).catch(() => ({ image: null, currentTag: null }));
+    if (!versionUpdate.currentTag && shouldPullImage(selected.image) && isDigestOnlyReference(selected.image)) check = { ...check, message: UNKNOWN_DIGEST_VERSION_MESSAGE };
+    if (versionUpdate.image) {
       const candidateDigest = await registryManifestDigest(versionUpdate.image);
       if (candidateDigest && candidateDigest !== selected.digest) {
         image = versionUpdate.image;
@@ -1239,37 +1241,6 @@ async function checkUpdate(name) {
   };
   checkedUpdates.set(name, result);
   return result;
-}
-
-/**
- * Findet für gepinnte Versions-Tags (z. B. v0.13.2) eine neuere
- * Veröffentlichung derselben Hauptversion in der Registry. Reine
- * Digest-Referenzen verraten die laufende Version nicht und erhalten
- * keinen Vorschlag; steht zusätzlich ein Tag dabei, zählt dieses.
- * Liefert null, wenn die Registry nicht unterstützt wird, nicht
- * erreichbar ist oder keine neuere Version existiert.
- */
-async function findVersionTagUpdate(image) {
-  const parsed = parseImageReference(image);
-  if (!parsed) return null;
-  let tags;
-  try {
-    tags = await listRegistryTags(image);
-  } catch {
-    return null;
-  }
-  if (!tags?.length) return null;
-
-  // Reine Digest-Referenzen verraten die laufende Version nicht; ein Vorschlag
-  // wäre geraten und könnte Hauptversionen überspringen. Nur das Tag zählt.
-  let candidateTag = null;
-  if (isVersionTag(parsed.tag)) {
-    candidateTag = findNewerVersion(parsed.tag, tags);
-  }
-  if (!candidateTag) return null;
-  const candidateImage = withTag(image, candidateTag);
-  if (!candidateImage || candidateImage === image) return null;
-  return { image: candidateImage, tag: candidateTag };
 }
 
 async function saveBackup(name, record, update) {

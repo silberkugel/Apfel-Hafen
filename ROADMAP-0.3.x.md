@@ -272,3 +272,16 @@ Akzeptanzkriterien:
 Akzeptanzkriterium: Nach einem Mac-Neustart startet ein ausgewählter
 Testcontainer. Nach manuellem Stopp und einem Neustart nur des
 Apfel-Hafen-Dienstes bleibt er gestoppt.
+
+## Nächste Version (in Entwicklung)
+
+- Der Update-Check ermittelt bei reinen Digest-Referenzen
+  (`image@sha256:…`) das Versions-Tag, das in der Registry auf genau
+  diesen Digest zeigt, und schlägt davon ausgehend neuere Versionen
+  derselben Hauptversion vor. Bei ghcr.io werden dafür höchstens die 40
+  neuesten Versions-Tags abgefragt.
+- Lässt sich die Version nicht ermitteln, sagt die Meldung das, statt
+  „Kein Image-Update verfügbar“ anzuzeigen.
+
+Akzeptanzkriterium: Für `evcc/evcc` mit dem Digest von 0.321.1 wird
+0.322.0 angeboten; für einen unbekannten Digest wird nichts geraten.
